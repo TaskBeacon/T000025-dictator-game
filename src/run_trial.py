@@ -3,8 +3,6 @@ from __future__ import annotations
 from functools import partial
 from psyflow import StimUnit, next_trial_id, resolve_deadline, set_trial_context
 
-from .utils import parse_dictator_condition
-
 
 def run_trial(
     win,
@@ -18,21 +16,20 @@ def run_trial(
     block_idx=None,
 ):
     """Run one Dictator Game trial."""
-    parsed = parse_dictator_condition(condition)
-    block_idx_val = int(block_idx) if block_idx is not None else 0
-    trial_index = int(parsed["trial_index"]) if parsed["trial_index"] > 0 else 1
+    stake = controller.stakes[condition]
+    block_idx_val = int(block_idx)
     trial_id = next_trial_id()
     generous_key, equal_key, selfish_key = list(settings.key_list)
 
     trial_data = {
         "trial_id": trial_id,
-        "trial_index": trial_index,
+        "subject_id": settings.subject_id,
+        "run_mode": settings.run_mode,
+        "schedule_seed": settings.block_seed[block_idx_val],
         "block_id": str(block_id) if block_id is not None else "block_0",
         "block_idx": block_idx_val,
-        "condition": parsed["condition"],
-        "condition_id": parsed["condition_id"],
-        "condition_label": parsed["condition_label"],
-        "stake": int(parsed["stake"]),
+        "condition_id": f"{condition}_s{stake}",
+        "stake": stake,
     }
 
     make_unit = partial(StimUnit, win=win, kb=kb, runtime=trigger_runtime)
@@ -40,8 +37,7 @@ def run_trial(
     stake_prompt = make_unit(unit_label="stake_prompt").add_stim(
         stim_bank.get_and_format(
             "stake_prompt_text",
-            condition_label=parsed["condition_label"],
-            stake=int(parsed["stake"]),
+            stake=stake,
         )
     )
     set_trial_context(
@@ -51,18 +47,18 @@ def run_trial(
         deadline_s=resolve_deadline(settings.stake_prompt_duration),
         valid_keys=[],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={
             "stage": "stake_prompt",
-            "condition": parsed["condition"],
-            "stake": int(parsed["stake"]),
+            "condition": condition,
+            "stake": stake,
             "block_idx": block_idx_val,
         },
         stim_id="stake_prompt_text",
     )
     stake_prompt.show(
         duration=settings.stake_prompt_duration,
-        onset_trigger=settings.triggers.get(f"{parsed['condition']}_prompt_onset"),
+        onset_trigger=settings.triggers.get(f"{condition}_prompt_onset"),
     ).to_dict(trial_data)
 
     pre_decision_fixation = make_unit(unit_label="pre_decision_fixation").add_stim(stim_bank.get("fixation"))
@@ -73,11 +69,11 @@ def run_trial(
         deadline_s=resolve_deadline(settings.pre_decision_fixation_duration),
         valid_keys=[],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={
             "stage": "pre_decision_fixation",
-            "condition": parsed["condition"],
-            "stake": int(parsed["stake"]),
+            "condition": condition,
+            "stake": stake,
             "block_idx": block_idx_val,
         },
         stim_id="fixation",
@@ -85,7 +81,7 @@ def run_trial(
     pre_decision_fixation.show(duration=settings.pre_decision_fixation_duration).to_dict(trial_data)
 
     decision = make_unit(unit_label="decision").add_stim(
-        stim_bank.get_and_format("decision_panel", stake=int(parsed["stake"]))
+        stim_bank.get_and_format("decision_panel", stake=stake)
     )
     set_trial_context(
         decision,
@@ -94,11 +90,11 @@ def run_trial(
         deadline_s=resolve_deadline(settings.decision_duration),
         valid_keys=[generous_key, equal_key, selfish_key],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={
             "stage": "decision",
-            "condition": parsed["condition"],
-            "stake": int(parsed["stake"]),
+            "condition": condition,
+            "stake": stake,
             "generous_key": generous_key,
             "equal_key": equal_key,
             "selfish_key": selfish_key,
@@ -109,39 +105,17 @@ def run_trial(
     decision.capture_response(
         keys=[generous_key, equal_key, selfish_key],
         duration=settings.decision_duration,
-        onset_trigger=settings.triggers.get(f"{parsed['condition']}_decision_onset"),
+        onset_trigger=settings.triggers.get(f"{condition}_decision_onset"),
         response_trigger=settings.triggers.get("decision_response"),
         timeout_trigger=settings.triggers.get("decision_timeout"),
     )
     decision.to_dict(trial_data)
 
     response = decision.get_state("response")
-    timed_out = response not in (generous_key, equal_key, selfish_key)
-    if response == generous_key:
-        choice = "generous"
-    elif response == selfish_key:
-        choice = "selfish"
-    else:
-        choice = "equal"
-
-    outcome = controller.register_decision(
-        condition=parsed["condition"],
-        block_idx=block_idx_val,
-        trial_index=trial_index,
-        stake=int(parsed["stake"]),
-        choice=choice,
-        timed_out=timed_out,
-    )
-
-    choice_feedback_stim_id = (
-        "decision_timeout"
-        if timed_out
-        else "decision_generous"
-        if choice == "generous"
-        else "decision_selfish"
-        if choice == "selfish"
-        else "decision_equal"
-    )
+    choice = {generous_key: "generous", equal_key: "equal", selfish_key: "selfish"}.get(response, "timeout")
+    outcome = controller.register_decision(condition, choice)
+    timed_out = outcome["timed_out"]
+    choice_feedback_stim_id = f"decision_{choice}"
     choice_feedback = make_unit(unit_label="choice_feedback").add_stim(
         stim_bank.get_and_format(choice_feedback_stim_id, choice_label=outcome["choice_label"])
     )
@@ -152,7 +126,7 @@ def run_trial(
         deadline_s=resolve_deadline(settings.choice_feedback_duration),
         valid_keys=[],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={
             "stage": "choice_feedback",
             "choice": choice,
@@ -185,7 +159,7 @@ def run_trial(
         deadline_s=resolve_deadline(settings.outcome_feedback_duration),
         valid_keys=[],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={
             "stage": "outcome_feedback",
             "choice": choice,
@@ -211,21 +185,14 @@ def run_trial(
         deadline_s=resolve_deadline(settings.iti_duration),
         valid_keys=[],
         block_id=trial_data["block_id"],
-        condition_id=parsed["condition_id"],
+        condition_id=f"{condition}_s{stake}",
         task_factors={"stage": "inter_trial_interval", "block_idx": block_idx_val},
         stim_id="fixation",
     )
     iti.show(duration=settings.iti_duration, onset_trigger=settings.triggers.get("iti_onset")).to_dict(trial_data)
 
-    trial_data["choice"] = str(outcome["choice"])
-    trial_data["choice_label"] = str(outcome["choice_label"])
-    trial_data["timed_out"] = bool(outcome["timed_out"])
-    trial_data["stake"] = int(outcome["stake"])
-    trial_data["self_ratio"] = float(outcome["self_ratio"])
-    trial_data["self_amount"] = int(outcome["self_amount"])
-    trial_data["other_amount"] = int(outcome["other_amount"])
-    trial_data["self_total"] = int(outcome["self_total"])
-    trial_data["other_total"] = int(outcome["other_total"])
+    trial_data.update(outcome)
+    trial_data["choice_rt"] = None if timed_out else decision.get_state("rt")
     trial_data["feedback_delta"] = int(outcome["self_amount"])
 
     return trial_data

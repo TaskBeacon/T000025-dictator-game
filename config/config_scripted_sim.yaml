@@ -36,6 +36,7 @@ task:
   - space
   - j
   seed_mode: same_across_sub
+  overall_seed: 25025
   delta: 1
   language: Chinese
   voice_name: zh-CN-YunyangNeural
@@ -70,8 +71,6 @@ stimuli:
     type: text
     text: '本轮分配金额：{stake} 分
 
-      条件：{condition_label}
-
       请准备做出分配决策
 
       '
@@ -83,11 +82,11 @@ stimuli:
     type: text
     text: '当前可分配金额：{stake} 分
 
-      左：慷慨（你30% / 对方70%）
+      甲（你30% / 对方70%）
 
-      中：平均（你50% / 对方50%）
+      乙（你50% / 对方50%）
 
-      右：自利（你90% / 对方10%）
+      丙（你90% / 对方10%）
 
       '
     color: white
@@ -96,25 +95,25 @@ stimuli:
     font: SimHei
   decision_generous:
     type: text
-    text: 你选择了：慷慨分配
-    color: green
+    text: 你选择了：方案甲
+    color: white
     height: 40
     font: SimHei
   decision_equal:
     type: text
-    text: 你选择了：平均分配
-    color: yellow
+    text: 你选择了：方案乙
+    color: white
     height: 40
     font: SimHei
   decision_selfish:
     type: text
-    text: 你选择了：自利分配
-    color: red
+    text: 你选择了：方案丙
+    color: white
     height: 40
     font: SimHei
   decision_timeout:
     type: text
-    text: 未作答，按平均分配处理
+    text: 未作答，自动均分
     color: white
     height: 38
     font: SimHei
@@ -122,7 +121,7 @@ stimuli:
     type: text
     text: '本轮总金额：{stake} 分
 
-      你的选择：{choice_label}
+      分配方式：{choice_label}
 
       你获得：{self_amount} 分
 
@@ -141,11 +140,15 @@ stimuli:
     type: text
     text: 'Scripted Sim 区块结束
 
-      慷慨率：{generous_rate:.1%}
+      有效选择 {valid_count} 次，未作答 {timeout_count} 次
 
-      平均率：{equal_rate:.1%}
+      有效选择中各方案的占比
 
-      自利率：{selfish_rate:.1%}
+      甲：{generous_rate}
+
+      乙：{equal_rate}
+
+      丙：{selfish_rate}
 
       本区块你/对方：{block_self_total}/{block_other_total} 分
 
@@ -198,17 +201,17 @@ triggers:
   policy:
     strict: false
 controller:
-  seed: 25025
+  timeout_label: 未作答，自动均分
   enable_logging: true
   allocation_profiles:
     generous:
-      label: 慷慨分配
+      label: 方案甲
       self_ratio: 0.3
     equal:
-      label: 平均分配
+      label: 方案乙
       self_ratio: 0.5
     selfish:
-      label: 自利分配
+      label: 方案丙
       self_ratio: 0.9
   stake_levels:
     low_stake: 10
@@ -228,4 +231,3 @@ sim:
     kwargs:
       key: space
       rt_s: 0.25
-

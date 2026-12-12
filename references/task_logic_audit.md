@@ -13,7 +13,7 @@
 
 - Human profile: `3` blocks x `24` trials.
 - QA/sim profiles: `1` block x `9` trials (mechanism-complete short profile).
-- Block scheduling: controller shuffles condition assignments within each block.
+- Block scheduling: BlockUnit generates balanced labels under task seed 25025. The controller only validates settings and calculates allocation totals.
 
 ### Trial State Machine
 
@@ -67,17 +67,17 @@ Condition affects stake magnitude only; response options and timing structure re
 - `selfish`: self ratio `0.9`
 
 - Timeout rule:
-- If no valid key is captured by decision deadline, choice is registered as `equal` and `timed_out=True`.
+- If no valid key is captured by decision deadline, record `choice=timeout`, `timed_out=True`, empty choice RT and `applied_choice=equal`. Exclude timeouts from the choice-share denominator. Include their settlement in the point totals.
 
 - Outcome computation:
-- `self_amount = round(stake * self_ratio)` (clamped to `[0, stake]`)
+- `self_amount = round(stake * self_ratio)` for validated positive multiples of ten
 - `other_amount = stake - self_amount`
 - `self_total` and `other_total` accumulate across trials.
 
 ## 5. Stimulus Layout Plan
 
 - All participant-facing text is defined in YAML (`stimuli.*`) for localization portability.
-- `decision_panel` presents three options in stable left/center/right textual order aligned with key mapping.
+- `decision_panel` presents three vertically stacked options 甲, 乙 and 丙. Instructions teach F, Space and J. All acknowledgements are white. The stake prompt displays only the amount and a preparation message.
 - Fixation is center-screen and reused across neutral intervals.
 - Outcome and block summary screens use centered multiline text with wrap width control.
 
@@ -109,6 +109,8 @@ Condition affects stake magnitude only; response options and timing structure re
 - `decision` unit label is retained for compatibility with QA/sim artifact contracts (`decision_response`).
 
 ## 8. Inference Log
+
+- Neutral labels, equal timeout settlement and the choice-share denominator are implementation choices. The neutral labels avoid explicitly evaluating any allocation.
 
 - Selected papers define dictator-game principles but do not prescribe exact display durations; timing values are inferred implementation parameters.
 - The three discrete split options (30/50/90% self-share) are an inferred operationalization for repeated-trial behavioral sampling.

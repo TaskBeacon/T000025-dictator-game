@@ -19,6 +19,11 @@ subinfo_fields:
   - Female
 subinfo_mapping:
   subject_id: 被试编号（3位）
+  subname: 姓名
+  age: 年龄
+  gender: 性别
+  Male: 男
+  Female: 女
   Participant Information: 被试信息
   registration_failed: 注册失败
   registration_successful: 注册成功
@@ -48,6 +53,7 @@ task:
   - space
   - j
   seed_mode: same_across_sub
+  overall_seed: 25025
   delta: 1
   language: Chinese
   voice_name: zh-CN-YunyangNeural
@@ -68,21 +74,16 @@ stimuli:
     font: SimHei
   instruction_text:
     type: text
-    text: '独裁者博弈任务
+    text: |
+      分配任务
 
-
-      每一轮你决定如何分配一笔资金：
-
-      左侧（F）：慷慨分配（你 30%，对方 70%）
-
-      中间（空格）：平均分配（你 50%，对方 50%）
-
-      右侧（J）：自利分配（你 90%，对方 10%）
-
+      每轮请在 2.2 秒内选一种分配方案，对方无需回应。
+      F 键选择甲，你得 30%，对方得 70%。
+      空格键选择乙，你得 50%，对方得 50%。
+      J 键选择丙，你得 90%，对方得 10%。
+      超时将自动均分，记为未作答。
 
       按空格键开始。
-
-      '
     color: white
     height: 28
     wrapWidth: 980
@@ -90,8 +91,6 @@ stimuli:
   stake_prompt_text:
     type: text
     text: '本轮分配金额：{stake} 分
-
-      条件：{condition_label}
 
       请准备做出分配决策
 
@@ -104,11 +103,11 @@ stimuli:
     type: text
     text: '当前可分配金额：{stake} 分
 
-      左：慷慨（你30% / 对方70%）
+      甲（你30% / 对方70%）
 
-      中：平均（你50% / 对方50%）
+      乙（你50% / 对方50%）
 
-      右：自利（你90% / 对方10%）
+      丙（你90% / 对方10%）
 
       '
     color: white
@@ -117,25 +116,25 @@ stimuli:
     font: SimHei
   decision_generous:
     type: text
-    text: 你选择了：慷慨分配
-    color: green
+    text: 你选择了：方案甲
+    color: white
     height: 40
     font: SimHei
   decision_equal:
     type: text
-    text: 你选择了：平均分配
-    color: yellow
+    text: 你选择了：方案乙
+    color: white
     height: 40
     font: SimHei
   decision_selfish:
     type: text
-    text: 你选择了：自利分配
-    color: red
+    text: 你选择了：方案丙
+    color: white
     height: 40
     font: SimHei
   decision_timeout:
     type: text
-    text: 未作答，按平均分配处理
+    text: 未作答，自动均分
     color: white
     height: 38
     font: SimHei
@@ -143,7 +142,7 @@ stimuli:
     type: text
     text: '本轮总金额：{stake} 分
 
-      你的选择：{choice_label}
+      分配方式：{choice_label}
 
       你获得：{self_amount} 分
 
@@ -162,11 +161,15 @@ stimuli:
     type: text
     text: '第 {block_num}/{total_blocks} 区块结束
 
-      慷慨率：{generous_rate:.1%}
+      有效选择 {valid_count} 次，未作答 {timeout_count} 次
 
-      平均率：{equal_rate:.1%}
+      有效选择中各方案的占比
 
-      自利率：{selfish_rate:.1%}
+      甲：{generous_rate}
+
+      乙：{equal_rate}
+
+      丙：{selfish_rate}
 
       本区块你/对方：{block_self_total}/{block_other_total} 分
 
@@ -219,20 +222,19 @@ triggers:
   policy:
     strict: false
 controller:
-  seed: 25025
+  timeout_label: 未作答，自动均分
   enable_logging: true
   allocation_profiles:
     generous:
-      label: 慷慨分配
+      label: 方案甲
       self_ratio: 0.3
     equal:
-      label: 平均分配
+      label: 方案乙
       self_ratio: 0.5
     selfish:
-      label: 自利分配
+      label: 方案丙
       self_ratio: 0.9
   stake_levels:
     low_stake: 10
     medium_stake: 20
     high_stake: 30
-

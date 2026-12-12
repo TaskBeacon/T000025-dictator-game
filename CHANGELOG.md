@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Unreleased]
+
+- Use BlockUnit scheduling with task seed 25025 and record the block seed. Historical controller-based trial order differs.
+- Separate missed responses from equal allocations, retain default equal settlement, and calculate shares among respondents per block.
+- Replace evaluative wording and feedback colors with neutral labels. Validate key mappings, displayed ratios and stake levels.
+
 ## [v0.2.3-dev] - 2026-03-02
 
 ### Changed

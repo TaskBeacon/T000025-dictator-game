@@ -22,6 +22,7 @@ from psyflow import (
 )
 
 from src import Controller, run_trial
+from src.utils import summarize_choices
 
 MODES = ("human", "qa", "sim")
 DEFAULT_CONFIG_BY_MODE = {
@@ -60,6 +61,7 @@ def run(options: TaskRunOptions):
         if options.mode in ("qa", "sim") and output_dir is not None:
             settings.save_path = str(output_dir)
         settings.add_subinfo(subject_data)
+        settings.run_mode = options.mode
 
         if options.mode == "qa" and output_dir is not None:
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -67,39 +69,37 @@ def run(options: TaskRunOptions):
             settings.log_file = str(output_dir / "qa_psychopy.log")
             settings.json_file = str(output_dir / "qa_settings.json")
 
+        if options.mode == "sim" and output_dir is not None:
+            settings.res_file = str(output_dir / "sim_trace.csv")
+
         settings.triggers = cfg["trigger_config"]
         trigger_runtime = initialize_triggers(mock=True) if options.mode in ("qa", "sim") else initialize_triggers(cfg)
 
+        settings.controller = cfg["controller_config"]
+        controller = Controller.from_dict(settings.controller)
+        controller.validate_settings(settings)
         win, kb = initialize_exp(settings)
 
         stim_bank = StimBank(win, cfg["stim_config"])
-        if options.mode not in ("qa", "sim"):
-            stim_bank = stim_bank.convert_to_voice("instruction_text")
+        voice_enabled = options.mode == "human" and settings.voice_enabled
+        if voice_enabled:
+            stim_bank = stim_bank.convert_to_voice("instruction_text", voice=settings.voice_name)
         stim_bank = stim_bank.preload_all()
 
-        settings.controller = cfg["controller_config"]
-        settings.save_to_json()
-        controller = Controller.from_dict(settings.controller)
 
         trigger_runtime.send(settings.triggers.get("exp_onset"))
 
         instruction = StimUnit("instruction_text", win, kb, runtime=trigger_runtime).add_stim(
             stim_bank.get("instruction_text")
         )
-        if options.mode not in ("qa", "sim"):
+        if voice_enabled:
             instruction.add_stim(stim_bank.get("instruction_text_voice"))
         instruction.wait_and_continue()
 
         all_data = []
         for block_i in range(settings.total_blocks):
             if options.mode not in ("qa", "sim"):
-                count_down(win, 3, color="black")
-
-            planned_conditions = controller.prepare_block(
-                block_idx=block_i,
-                n_trials=int(settings.trial_per_block),
-                conditions=list(settings.conditions),
-            )
+                count_down(win, 3, color="black", height=48)
 
             block = (
                 BlockUnit(
@@ -109,7 +109,7 @@ def run(options: TaskRunOptions):
                     window=win,
                     keyboard=kb,
                 )
-                .add_condition(planned_conditions)
+                .generate_conditions()
                 .on_start(lambda b: trigger_runtime.send(settings.triggers.get("block_onset")))
                 .on_end(lambda b: trigger_runtime.send(settings.triggers.get("block_end")))
                 .run_trial(
@@ -126,22 +126,8 @@ def run(options: TaskRunOptions):
             )
 
             block_trials = block.get_all_data()
-            n_trials = len(block_trials)
-            generous_rate = (
-                sum(1 for trial in block_trials if str(trial.get("choice", "")) == "generous") / n_trials
-                if n_trials
-                else 0.0
-            )
-            equal_rate = (
-                sum(1 for trial in block_trials if str(trial.get("choice", "")) == "equal") / n_trials
-                if n_trials
-                else 0.0
-            )
-            selfish_rate = (
-                sum(1 for trial in block_trials if str(trial.get("choice", "")) == "selfish") / n_trials
-                if n_trials
-                else 0.0
-            )
+            for row in block_trials:
+                row["planned_trial_index"] = row["trial_index"] + 1
             block_self_total = sum(int(trial.get("self_amount", 0)) for trial in block_trials)
             block_other_total = sum(int(trial.get("other_amount", 0)) for trial in block_trials)
 
@@ -150,9 +136,7 @@ def run(options: TaskRunOptions):
                     "block_break",
                     block_num=block_i + 1,
                     total_blocks=settings.total_blocks,
-                    generous_rate=generous_rate,
-                    equal_rate=equal_rate,
-                    selfish_rate=selfish_rate,
+                    **summarize_choices(block_trials),
                     block_self_total=block_self_total,
                     block_other_total=block_other_total,
                     self_total=controller.self_total,

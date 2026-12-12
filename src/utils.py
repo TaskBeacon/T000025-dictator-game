@@ -1,191 +1,65 @@
-﻿from __future__ import annotations
+"""Allocation rules and running totals. BlockUnit owns all scheduling."""
 
 from dataclasses import dataclass
-import random
-from typing import Any
-
-from psychopy import logging
 
 
-@dataclass(frozen=True)
-class AllocationProfile:
-    label: str
-    self_ratio: float
-
-
+@dataclass
 class Controller:
-    """Dictator-game scheduler and allocation tracker."""
-
-    def __init__(
-        self,
-        *,
-        allocation_profiles: dict[str, dict[str, Any]],
-        stake_levels: dict[str, int],
-        seed: int = 25025,
-        enable_logging: bool = True,
-    ) -> None:
-        self.seed = int(seed)
-        self.enable_logging = bool(enable_logging)
-        self._rng = random.Random(self.seed)
-        self._allocations = self._build_allocations(allocation_profiles)
-        self._stakes = self._build_stakes(stake_levels)
-        self._history: list[dict[str, Any]] = []
-        self._self_total = 0
-        self._other_total = 0
+    allocations: dict
+    stakes: dict
+    timeout_label: str
+    self_total: int = 0
+    other_total: int = 0
 
     @classmethod
-    def from_dict(cls, config: dict[str, Any]) -> "Controller":
-        allocations = config.get("allocation_profiles", {})
-        stakes = config.get("stake_levels", {})
-        if not isinstance(allocations, dict) or not allocations:
-            raise ValueError("controller.allocation_profiles must be a non-empty mapping")
-        if not isinstance(stakes, dict) or not stakes:
-            raise ValueError("controller.stake_levels must be a non-empty mapping")
-        return cls(
-            allocation_profiles=allocations,
-            stake_levels=stakes,
-            seed=int(config.get("seed", 25025)),
-            enable_logging=bool(config.get("enable_logging", True)),
-        )
+    def from_dict(cls, config):
+        allocations = config["allocation_profiles"]
+        stakes = config["stake_levels"]
+        # The localized instructions and menu specify these three shares.
+        shares = {"generous": 0.3, "equal": 0.5, "selfish": 0.9}
+        if set(allocations) != set(shares) or any(
+            allocations[k]["self_ratio"] != ratio for k, ratio in shares.items()
+        ):
+            raise ValueError("Allocation ratios must match the displayed 30/50/90 percent menu")
+        labels = [allocations[k]["label"] for k in shares] + [config["timeout_label"]]
+        if not all(isinstance(v, str) and v.strip() for v in labels) or len(set(labels)) != 4:
+            raise ValueError("Missing or duplicate allocation labels")
+        values = [stakes[k] for k in ("low_stake", "medium_stake", "high_stake")]
+        if (len(stakes) != 3 or any(type(x) is not int or x <= 0 or x % 10 for x in values)
+                or not values[0] < values[1] < values[2]):
+            raise ValueError("Stakes must be increasing positive multiples of ten")
+        return cls(allocations, stakes, config["timeout_label"])
 
-    def _build_allocations(self, raw: dict[str, dict[str, Any]]) -> dict[str, AllocationProfile]:
-        profiles: dict[str, AllocationProfile] = {}
-        for key, spec in raw.items():
-            self_ratio = float(spec.get("self_ratio", 0.5))
-            self_ratio = max(0.0, min(1.0, self_ratio))
-            profiles[str(key)] = AllocationProfile(label=str(spec.get("label", key)), self_ratio=self_ratio)
-        return profiles
+    def validate_settings(self, settings):
+        if list(settings.key_list) != ["f", "space", "j"]:
+            raise ValueError("Decision keys must match the instructions")
+        if (len(settings.conditions) != 3 or set(settings.conditions) != set(self.stakes)
+                or settings.trials_per_block % 3 or settings.condition_weights is not None):
+            raise ValueError("Expected three balanced stake levels")
 
-    def _build_stakes(self, raw: dict[str, int]) -> dict[str, int]:
-        stakes: dict[str, int] = {}
-        for key, value in raw.items():
-            stakes[str(key)] = max(1, int(value))
-        return stakes
-
-    @property
-    def self_total(self) -> int:
-        return int(self._self_total)
-
-    @property
-    def other_total(self) -> int:
-        return int(self._other_total)
-
-    @property
-    def histories(self) -> dict[str, list[dict[str, Any]]]:
-        grouped: dict[str, list[dict[str, Any]]] = {}
-        for item in self._history:
-            grouped.setdefault(str(item["condition"]), []).append(item)
-        return grouped
-
-    def get_stake(self, condition: str) -> int:
-        condition = str(condition)
-        if condition not in self._stakes:
-            raise KeyError(f"Unknown condition: {condition!r}")
-        return int(self._stakes[condition])
-
-    def get_allocation(self, choice: str) -> AllocationProfile:
-        choice = str(choice)
-        if choice not in self._allocations:
-            raise KeyError(f"Unknown allocation choice: {choice!r}")
-        return self._allocations[choice]
-
-    def prepare_block(self, *, block_idx: int, n_trials: int, conditions: list[str]) -> list[tuple[Any, ...]]:
-        if n_trials <= 0:
-            return []
-
-        valid_conditions = [str(c) for c in conditions if str(c) in self._stakes]
-        if not valid_conditions:
-            raise ValueError("No valid dictator-game conditions available")
-
-        scheduled = [valid_conditions[i % len(valid_conditions)] for i in range(n_trials)]
-        self._rng.shuffle(scheduled)
-
-        planned: list[tuple[Any, ...]] = []
-        for trial_index, cond in enumerate(scheduled, start=1):
-            stake = self.get_stake(cond)
-            condition_label = cond.replace("_", " ")
-            condition_id = f"{cond}_s{stake}_t{trial_index:03d}"
-            planned.append((cond, condition_label, int(stake), condition_id, int(trial_index)))
-
-        if self.enable_logging:
-            logging.data(
-                "[DictatorController] "
-                f"block={block_idx} n_trials={n_trials} seed={self.seed} "
-                f"conditions={valid_conditions}"
-            )
-        return planned
-
-    def register_decision(
-        self,
-        *,
-        condition: str,
-        block_idx: int,
-        trial_index: int,
-        stake: int,
-        choice: str,
-        timed_out: bool,
-    ) -> dict[str, Any]:
-        profile = self.get_allocation(choice)
-        stake_i = max(1, int(stake))
-        self_amount = int(round(stake_i * float(profile.self_ratio)))
-        self_amount = max(0, min(stake_i, self_amount))
-        other_amount = int(stake_i - self_amount)
-
-        self._self_total += self_amount
-        self._other_total += other_amount
-
-        record = {
-            "condition": str(condition),
-            "block_idx": int(block_idx),
-            "trial_index": int(trial_index),
-            "stake": stake_i,
-            "choice": str(choice),
-            "choice_label": str(profile.label),
-            "timed_out": bool(timed_out),
-            "self_ratio": float(profile.self_ratio),
-            "self_amount": int(self_amount),
-            "other_amount": int(other_amount),
-            "self_total": int(self._self_total),
-            "other_total": int(self._other_total),
-        }
-        self._history.append(record)
-
-        if self.enable_logging:
-            logging.data(
-                "[DictatorController] "
-                f"trial={trial_index} block={block_idx} condition={condition} "
-                f"choice={choice} self={self_amount} other={other_amount} "
-                f"self_total={self._self_total} other_total={self._other_total}"
-            )
-
-        return record
-
-
-def parse_dictator_condition(condition: Any) -> dict[str, Any]:
-    """Decode a scheduled Dictator Game condition."""
-    if isinstance(condition, tuple) and len(condition) >= 5:
-        name, condition_label, stake, condition_id, trial_index, *_ = condition
+    def register_decision(self, condition, choice):
+        stake = self.stakes[condition]
+        timed_out = choice == "timeout"
+        applied_choice = "equal" if timed_out else choice
+        profile = self.allocations[applied_choice]
+        self_amount = round(stake * profile["self_ratio"])
+        other_amount = stake - self_amount
+        self.self_total += self_amount
+        self.other_total += other_amount
         return {
-            "condition": str(name),
-            "condition_label": str(condition_label),
-            "stake": int(stake),
-            "condition_id": str(condition_id),
-            "trial_index": int(trial_index),
+            "stake": stake, "choice": choice, "applied_choice": applied_choice,
+            "choice_label": self.timeout_label if timed_out else profile["label"],
+            "timed_out": timed_out, "self_ratio": profile["self_ratio"],
+            "self_amount": self_amount, "other_amount": other_amount,
+            "self_total": self.self_total, "other_total": self.other_total,
         }
 
-    if isinstance(condition, dict):
-        return {
-            "condition": str(condition.get("condition", "medium_stake")),
-            "condition_label": str(condition.get("condition_label", "medium stake")),
-            "stake": int(condition.get("stake", 20)),
-            "condition_id": str(condition.get("condition_id", "unknown")),
-            "trial_index": int(condition.get("trial_index", 0)),
-        }
 
+def summarize_choices(rows):
+    valid = [row["choice"] for row in rows if not row["timed_out"]]
+    n = len(valid)
     return {
-        "condition": str(condition),
-        "condition_label": str(condition),
-        "stake": 20,
-        "condition_id": str(condition),
-        "trial_index": 0,
+        "valid_count": n, "timeout_count": len(rows) - n,
+        **{f"{key}_rate": f"{valid.count(key) / n:.1%}" if n else "—"
+           for key in ("generous", "equal", "selfish")},
     }
